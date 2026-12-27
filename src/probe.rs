@@ -73,15 +73,45 @@ struct FfprobeTags {
     title: Option<String>,
 }
 
+fn parse_audio_stream(s: FfprobeStream) -> AudioStream {
+    let is_default = s
+        .disposition
+        .as_ref()
+        .and_then(|d| d.default)
+        .is_some_and(|v| v == 1);
+    let is_original = s
+        .disposition
+        .as_ref()
+        .and_then(|d| d.original)
+        .is_some_and(|v| v == 1);
+    let language = s
+        .tags
+        .as_ref()
+        .and_then(|t| t.language.clone())
+        .unwrap_or_else(|| "und".into());
+    let title = s
+        .tags
+        .as_ref()
+        .and_then(|t| t.title.clone())
+        .unwrap_or_default();
+    AudioStream {
+        index: s.index,
+        codec: s.codec_name.unwrap_or_else(|| "unknown".into()),
+        channels: s.channels.unwrap_or(2),
+        language,
+        title,
+        is_default,
+        is_original,
+    }
+}
+
 /// Probes a media file and returns its structured streams and audio metadata.
 pub fn probe_file(path: &Path) -> Result<MediaInfo> {
     if !path.exists() {
         bail!("File not found: {}", path.display());
     }
-
     let metadata = fs::metadata(path)
         .with_context(|| format!("Failed to read file size for {}", path.display()))?;
-
     let output = Command::new("ffprobe")
         .args([
             "-v",
@@ -94,62 +124,23 @@ pub fn probe_file(path: &Path) -> Result<MediaInfo> {
         ])
         .output()
         .with_context(|| format!("Failed to run ffprobe on {}", path.display()))?;
-
     if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        bail!("ffprobe failed: {err}");
+        bail!(
+            "ffprobe failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
-
     let parsed: FfprobeOutput =
         serde_json::from_slice(&output.stdout).context("Failed to parse ffprobe JSON output")?;
-
-    let mut video_count = 0;
-    let mut subtitle_count = 0;
-    let mut audio_streams = Vec::new();
-
+    let (mut video_count, mut subtitle_count, mut audio_streams) = (0, 0, Vec::new());
     for s in parsed.streams {
         match s.codec_type.as_str() {
             "video" => video_count += 1,
             "subtitle" => subtitle_count += 1,
-            "audio" => {
-                let channels = s.channels.unwrap_or(2);
-                let is_default = s
-                    .disposition
-                    .as_ref()
-                    .and_then(|d| d.default)
-                    .is_some_and(|v| v == 1);
-                let is_original = s
-                    .disposition
-                    .as_ref()
-                    .and_then(|d| d.original)
-                    .is_some_and(|v| v == 1);
-
-                let language = s
-                    .tags
-                    .as_ref()
-                    .and_then(|t| t.language.clone())
-                    .unwrap_or_else(|| "und".to_string());
-
-                let title = s
-                    .tags
-                    .as_ref()
-                    .and_then(|t| t.title.clone())
-                    .unwrap_or_default();
-
-                audio_streams.push(AudioStream {
-                    index: s.index,
-                    codec: s.codec_name.unwrap_or_else(|| "unknown".to_string()),
-                    channels,
-                    language,
-                    title,
-                    is_default,
-                    is_original,
-                });
-            }
+            "audio" => audio_streams.push(parse_audio_stream(s)),
             _ => {}
         }
     }
-
     Ok(MediaInfo {
         path: path.to_path_buf(),
         size_bytes: metadata.len(),

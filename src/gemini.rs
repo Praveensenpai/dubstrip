@@ -183,6 +183,20 @@ fn build_prompt(title: &str, year: Option<u32>, streams: &[String], raw_filename
     )
 }
 
+fn should_retry(attempt: usize, retryable: bool, label: &str) -> bool {
+    if !retryable || attempt >= RETRY_DELAYS.len() {
+        return false;
+    }
+    let delay = RETRY_DELAYS[attempt];
+    eprintln!(
+        "  {label}. Retrying in {delay}s (attempt {}/{})...",
+        attempt + 1,
+        RETRY_DELAYS.len()
+    );
+    thread::sleep(Duration::from_secs(delay));
+    true
+}
+
 fn execute_with_retry(
     client: &Client,
     model: &str,
@@ -192,42 +206,29 @@ fn execute_with_retry(
     let url = format!(
         "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
     );
-
     let mut attempt = 0;
     loop {
-        match client.post(&url).json(body).send() {
-            Ok(resp) if resp.status().is_success() => {
-                let text = resp.text()?;
-                return parse_candidate_json(&text);
-            }
+        let (retryable, label, err_msg) = match client.post(&url).json(body).send() {
+            Ok(resp) if resp.status().is_success() => return parse_candidate_json(&resp.text()?),
             Ok(resp) => {
-                let status = resp.status();
-                if is_retryable_status(status.as_u16()) && attempt < RETRY_DELAYS.len() {
-                    let delay = RETRY_DELAYS[attempt];
-                    attempt += 1;
-                    eprintln!(
-                        "  ⏳ Gemini API ({model}) returned HTTP {status}. Retrying in {delay}s (attempt {attempt}/{})...",
-                        RETRY_DELAYS.len()
-                    );
-                    thread::sleep(Duration::from_secs(delay));
-                    continue;
-                }
-                anyhow::bail!("HTTP status: {status}");
+                let s = resp.status();
+                (
+                    is_retryable_status(s.as_u16()),
+                    format!("Gemini API ({model}) returned HTTP {s}"),
+                    format!("HTTP status: {s}"),
+                )
             }
-            Err(err) => {
-                if attempt < RETRY_DELAYS.len() {
-                    let delay = RETRY_DELAYS[attempt];
-                    attempt += 1;
-                    eprintln!(
-                        "  ⏳ Gemini network error. Retrying in {delay}s (attempt {attempt}/{})...",
-                        RETRY_DELAYS.len()
-                    );
-                    thread::sleep(Duration::from_secs(delay));
-                    continue;
-                }
-                anyhow::bail!("Network error: {err}");
-            }
+            Err(err) => (
+                true,
+                "Gemini network error".to_string(),
+                format!("Network error: {err}"),
+            ),
+        };
+        if should_retry(attempt, retryable, &label) {
+            attempt += 1;
+            continue;
         }
+        anyhow::bail!("{err_msg}");
     }
 }
 

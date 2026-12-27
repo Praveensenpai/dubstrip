@@ -49,28 +49,25 @@ pub fn passes_name_and_path_check(path: &Path) -> bool {
     true
 }
 
+fn is_fuser_write_locked(output: &std::process::Output) -> bool {
+    if !output.status.success() {
+        return false;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    stdout.contains('w') || stderr.contains('w') || !stdout.trim().is_empty()
+}
+
 /// Gate 2: Checks if any process holds an open write lock on the file via `fuser` (fallback to `lsof`).
 pub fn is_file_actively_locked(path: &Path) -> Result<bool> {
     match Command::new("fuser").arg(path).output() {
-        Ok(output) => {
-            if output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                if stdout.contains('w') || stderr.contains('w') || !stdout.trim().is_empty() {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
+        Ok(output) => Ok(is_fuser_write_locked(&output)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            // Fall back to lsof if fuser is missing
-            if let Ok(output) = Command::new("lsof").arg(path).output() {
-                if output.status.success() && !output.stdout.is_empty() {
-                    return Ok(true);
-                }
-            }
-            // If neither tool is installed, rely on the remaining 3 safety gates
-            Ok(false)
+            let locked = Command::new("lsof")
+                .arg(path)
+                .output()
+                .is_ok_and(|o| o.status.success() && !o.stdout.is_empty());
+            Ok(locked)
         }
         Err(err) => {
             Err(err).with_context(|| format!("Failed to check file lock for {}", path.display()))

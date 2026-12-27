@@ -2,6 +2,20 @@ use super::{normalize_lang_code, FilmOrigin};
 use std::fs;
 use std::path::PathBuf;
 
+fn load_cache_candidate(
+    path: &std::path::Path,
+    title: &str,
+    year: Option<u32>,
+    stream_langs: &[String],
+) -> Option<(i32, FilmOrigin)> {
+    if !path.extension().is_some_and(|ext| ext == "json") {
+        return None;
+    }
+    let content = fs::read_to_string(path).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&content).ok()?;
+    score_candidate(&json, title, year, stream_langs)
+}
+
 /// Searches the local Jellyfin OMDb cache for a matching film metadata entry.
 pub fn search_local_jellyfin_cache(
     title: &str,
@@ -10,30 +24,11 @@ pub fn search_local_jellyfin_cache(
 ) -> Option<FilmOrigin> {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
     let cache_dir = PathBuf::from(home).join("jellyfin/cache/omdb");
-    if !cache_dir.exists() {
-        return None;
-    }
-
     let entries = fs::read_dir(cache_dir).ok()?.flatten();
-    let mut best_match: Option<(i32, FilmOrigin)> = None;
-
-    for entry in entries {
-        let p = entry.path();
-        if p.extension().is_some_and(|ext| ext == "json") {
-            if let Ok(content) = fs::read_to_string(&p) {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) {
-                    if let Some((score, origin)) = score_candidate(&json, title, year, stream_langs)
-                    {
-                        if score > best_match.as_ref().map_or(-999, |(s, _)| *s) {
-                            best_match = Some((score, origin));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    best_match.and_then(|(score, origin)| if score > 0 { Some(origin) } else { None })
+    entries
+        .filter_map(|e| load_cache_candidate(&e.path(), title, year, stream_langs))
+        .max_by_key(|(score, _)| *score)
+        .and_then(|(score, origin)| (score > 0).then_some(origin))
 }
 
 fn score_candidate(

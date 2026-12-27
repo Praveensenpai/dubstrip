@@ -54,68 +54,69 @@ pub fn handle_sweep(dir: &Path, auto: bool, dry_run: bool, quiet: bool, anime: b
     Ok(())
 }
 
+fn inspect_sweep_entry(
+    entry: PathBuf,
+    auto: bool,
+    dry_run: bool,
+    anime: bool,
+) -> Result<Option<SweepJob>> {
+    let Ok(media) = probe::probe_file(&entry) else {
+        return Ok(None);
+    };
+    let stream_langs: Vec<String> = media
+        .audio_streams
+        .iter()
+        .map(|s| s.language.clone())
+        .collect();
+    let origin = ai::resolve_film_origin(&entry, &stream_langs, !auto)?;
+    let origin = if anime {
+        ai::force_japanese(origin, &stream_langs)
+    } else {
+        origin
+    };
+    let decisions = decide::evaluate_audio_streams(&media, &origin);
+    let strip_count = decisions
+        .iter()
+        .filter(|d| d.action == ui::Action::Strip)
+        .count();
+    let filename = entry.file_name().map_or_else(
+        || "Unknown".to_string(),
+        |s| s.to_string_lossy().into_owned(),
+    );
+    if strip_count == 0 {
+        println!(
+            "  {} {} is already clean or preserved as multi ({})",
+            "✔".green(),
+            filename.dimmed(),
+            origin.native_lang_name.dimmed()
+        );
+        return Ok(None);
+    }
+    ui::render_inspection_table(&media, &origin, &decisions);
+    let keep_indices = if dry_run {
+        println!("  [Dry-run] Would queue for stripping ({strip_count} dubs)");
+        Vec::new()
+    } else if let Ok(indices) = ui::prompt_confirmation(&decisions, auto) {
+        println!("  {} Queued for batch stripping.", "✔".green());
+        indices
+    } else {
+        println!("  {} Skipped by user.", "•".dimmed());
+        return Ok(None);
+    };
+    Ok(Some(SweepJob {
+        path: entry,
+        keep_indices,
+        strip_count,
+        filename,
+    }))
+}
+
 fn collect_sweep_jobs(dir: &Path, auto: bool, dry_run: bool, anime: bool) -> Result<Vec<SweepJob>> {
     let mut jobs = Vec::new();
     for entry in walk_video_files(dir) {
-        let Ok(media) = probe::probe_file(&entry) else {
-            continue;
-        };
-        let stream_langs: Vec<String> = media
-            .audio_streams
-            .iter()
-            .map(|s| s.language.clone())
-            .collect();
-        let origin = ai::resolve_film_origin(&entry, &stream_langs, !auto)?;
-        let origin = if anime {
-            ai::force_japanese(origin, &stream_langs)
-        } else {
-            origin
-        };
-        let decisions = decide::evaluate_audio_streams(&media, &origin);
-        let strip_count = decisions
-            .iter()
-            .filter(|d| d.action == ui::Action::Strip)
-            .count();
-
-        let filename = entry.file_name().map_or_else(
-            || "Unknown".to_string(),
-            |s| s.to_string_lossy().into_owned(),
-        );
-
-        if strip_count == 0 {
-            println!(
-                "  {} {} is already clean or preserved as multi ({})",
-                "✔".green(),
-                filename.dimmed(),
-                origin.native_lang_name.dimmed()
-            );
-            continue;
+        if let Some(job) = inspect_sweep_entry(entry, auto, dry_run, anime)? {
+            jobs.push(job);
         }
-
-        ui::render_inspection_table(&media, &origin, &decisions);
-
-        let keep_indices = if dry_run {
-            println!("  🔍 [Dry-run] Would queue for stripping ({strip_count} dubs)");
-            Vec::new()
-        } else {
-            match ui::prompt_confirmation(&decisions, auto) {
-                Ok(indices) => {
-                    println!("  {} Queued for batch stripping.", "✔".green());
-                    indices
-                }
-                Err(_) => {
-                    println!("  {} Skipped by user.", "•".dimmed());
-                    continue;
-                }
-            }
-        };
-
-        jobs.push(SweepJob {
-            path: entry,
-            keep_indices,
-            strip_count,
-            filename,
-        });
     }
     Ok(jobs)
 }
@@ -159,19 +160,23 @@ fn execute_sweep_jobs(jobs: &[SweepJob]) -> (usize, u64, usize) {
     (successful, total_saved, total_tracks)
 }
 
+fn is_video_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mkv") || ext.eq_ignore_ascii_case("mp4"))
+}
+
 fn walk_video_files(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut files = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                files.extend(walk_video_files(&path));
-            } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-                let ext_lower = ext.to_lowercase();
-                if ext_lower == "mkv" || ext_lower == "mp4" {
-                    files.push(path);
-                }
-            }
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files.extend(walk_video_files(&path));
+        } else if is_video_ext(&path) {
+            files.push(path);
         }
     }
     files

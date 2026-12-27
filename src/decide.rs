@@ -2,101 +2,92 @@ use crate::ai::{normalize_lang_code, FilmOrigin};
 use crate::probe::MediaInfo;
 use crate::ui::{Action, TrackDecision};
 
-/// Evaluates all audio streams against the resolved native film origin and returns per-track decisions.
-pub fn evaluate_audio_streams(media: &MediaInfo, origin: &FilmOrigin) -> Vec<TrackDecision> {
-    let mut decisions = Vec::new();
-    let total_audio = media.audio_streams.len();
-
-    // Single-track immunity: never strip if only one audio stream exists
-    if total_audio <= 1 {
-        for s in &media.audio_streams {
-            decisions.push(TrackDecision {
-                index: s.index,
-                language: s.language.clone(),
-                codec: s.codec.clone(),
-                channels: s.channel_layout_label().to_string(),
-                title: s.title.clone(),
-                action: Action::Keep,
-                reason: "Only audio stream".to_string(),
-            });
-        }
-        return decisions;
-    }
-
-    // Origin confidence safety gate: If origin confidence < 80% or unresolved,
-    // preserve all audio tracks as Multi.
-    if !origin.is_confident() {
-        for s in &media.audio_streams {
-            decisions.push(TrackDecision {
-                index: s.index,
-                language: s.language.clone(),
-                codec: s.codec.clone(),
-                channels: s.channel_layout_label().to_string(),
-                title: s.title.clone(),
-                action: Action::Keep,
-                reason: format!(
-                    "Preserved Multi (Origin confidence {}% < 80%)",
-                    origin.confidence
-                ),
-            });
-        }
-        return decisions;
-    }
-
-    let native_code = origin.native_lang_code.as_str();
-    let has_native_match = media
+fn keep_all(media: &MediaInfo, reason: &str) -> Vec<TrackDecision> {
+    media
         .audio_streams
         .iter()
-        .any(|s| normalize_lang_code(&s.language) == native_code && native_code != "und");
-
-    let mut kept_count = 0;
-
-    for s in &media.audio_streams {
-        let norm_stream_lang = normalize_lang_code(&s.language);
-        let title_lower = s.title.to_lowercase();
-
-        let (action, reason) = if s.is_und() {
-            // Fail-safe: Always preserve 'und' tracks when uncertain
-            (Action::Keep, "Unknown tag (Fail-safe preserved)")
-        } else if has_native_match && norm_stream_lang == native_code {
-            (Action::Keep, "Native theatrical track")
-        } else if !has_native_match && (s.is_original || title_lower.contains("original")) {
-            (Action::Keep, "Original tag preserved")
-        } else if !has_native_match && s.is_default {
-            (Action::Keep, "Default stream fallback")
-        } else if has_native_match {
-            (Action::Strip, "Dubbed audio track")
-        } else {
-            // If origin is unknown and multiple tracks exist without clear original tags:
-            // preserve default and first track, strip other obvious dubs
-            if s.index == media.audio_streams[0].index {
-                (Action::Keep, "Primary audio fallback")
-            } else {
-                (Action::Keep, "Preserved (Uncertain origin)")
-            }
-        };
-
-        if action == Action::Keep {
-            kept_count += 1;
-        }
-
-        decisions.push(TrackDecision {
+        .map(|s| TrackDecision {
             index: s.index,
             language: s.language.clone(),
             codec: s.codec.clone(),
             channels: s.channel_layout_label().to_string(),
             title: s.title.clone(),
-            action,
+            action: Action::Keep,
             reason: reason.to_string(),
-        });
-    }
+        })
+        .collect()
+}
 
-    // Absolute invariant: At least one audio track must be kept
-    if kept_count == 0 && !decisions.is_empty() {
+fn decide_single_stream(
+    s: &crate::probe::AudioStream,
+    first_index: u32,
+    native_code: &str,
+    has_native_match: bool,
+) -> (Action, &'static str) {
+    let norm_lang = normalize_lang_code(&s.language);
+    let title_lower = s.title.to_lowercase();
+    if s.is_und() {
+        return (Action::Keep, "Unknown tag (Fail-safe preserved)");
+    }
+    if has_native_match {
+        return if norm_lang == native_code {
+            (Action::Keep, "Native theatrical track")
+        } else {
+            (Action::Strip, "Dubbed audio track")
+        };
+    }
+    if s.is_original || title_lower.contains("original") {
+        return (Action::Keep, "Original tag preserved");
+    }
+    if s.is_default {
+        return (Action::Keep, "Default stream fallback");
+    }
+    if s.index == first_index {
+        (Action::Keep, "Primary audio fallback")
+    } else {
+        (Action::Keep, "Preserved (Uncertain origin)")
+    }
+}
+
+/// Evaluates all audio streams against the resolved native film origin and returns per-track decisions.
+pub fn evaluate_audio_streams(media: &MediaInfo, origin: &FilmOrigin) -> Vec<TrackDecision> {
+    if media.audio_streams.len() <= 1 {
+        return keep_all(media, "Only audio stream");
+    }
+    if !origin.is_confident() {
+        let reason = format!(
+            "Preserved Multi (Origin confidence {}% < 80%)",
+            origin.confidence
+        );
+        return keep_all(media, &reason);
+    }
+    let native_code = origin.native_lang_code.as_str();
+    let has_native_match = media
+        .audio_streams
+        .iter()
+        .any(|s| normalize_lang_code(&s.language) == native_code && native_code != "und");
+    let first_index = media.audio_streams[0].index;
+    let mut decisions: Vec<TrackDecision> = media
+        .audio_streams
+        .iter()
+        .map(|s| {
+            let (action, reason) =
+                decide_single_stream(s, first_index, native_code, has_native_match);
+            TrackDecision {
+                index: s.index,
+                language: s.language.clone(),
+                codec: s.codec.clone(),
+                channels: s.channel_layout_label().to_string(),
+                title: s.title.clone(),
+                action,
+                reason: reason.to_string(),
+            }
+        })
+        .collect();
+    if !decisions.is_empty() && decisions.iter().all(|d| d.action != Action::Keep) {
         decisions[0].action = Action::Keep;
         decisions[0].reason = "Emergency single track keeper".to_string();
     }
-
     decisions
 }
 

@@ -143,6 +143,51 @@ fn main() -> Result<()> {
     }
 }
 
+fn print_config_status() {
+    println!("\n  {} DubStrip Configuration Status", "⚙️".cyan().bold());
+    println!("  {}", "─".repeat(50).dimmed());
+    println!("  {}", "PRIMARY PROVIDER: DeepSeek".bold().bright_blue());
+    let ds_status = if config::is_deepseek_enabled() {
+        "Enabled".green()
+    } else {
+        "Disabled".yellow()
+    };
+    println!("  • Status:         {ds_status}");
+    println!("  • DeepSeek URL:   {}", config::get_deepseek_url().cyan());
+    println!(
+        "  • DeepSeek Model: {}",
+        config::get_deepseek_model().cyan()
+    );
+    let ds_key = config::get_deepseek_key();
+    let masked_ds = if ds_key.len() > 6 {
+        format!("{}...{}", &ds_key[..3], &ds_key[ds_key.len() - 3..])
+    } else {
+        "******".to_string()
+    };
+    println!("  • DeepSeek Key:   {}", masked_ds.dimmed());
+    println!(
+        "\n  {}",
+        "SECONDARY FALLBACK: Google Gemini".bold().bright_magenta()
+    );
+    match config::get_or_prompt_gemini_key(false) {
+        Some(key) if key.len() > 8 => {
+            println!(
+                "  • Gemini API Key: {}",
+                format!("{}...{}", &key[..4], &key[key.len() - 4..]).green()
+            );
+        }
+        Some(_) => println!("  • Gemini API Key: {}", "****".green()),
+        None => println!(
+            "  • Gemini API Key: {}",
+            "Not set (optional secondary fallback)".dimmed()
+        ),
+    }
+    println!(
+        "  • Gemini Model:   {}\n",
+        config::get_gemini_model().cyan()
+    );
+}
+
 fn handle_config(
     set_deepseek_url: Option<String>,
     set_deepseek_model: Option<String>,
@@ -157,80 +202,34 @@ fn handle_config(
         || enable_deepseek.is_some()
         || set_key.is_some()
         || set_model.is_some();
-
-    if has_updates {
-        let mut cfg = config::load_config();
-        if let Some(url) = set_deepseek_url {
-            cfg.deepseek_url = Some(url.trim().to_string());
-        }
-        if let Some(model) = set_deepseek_model {
-            cfg.deepseek_model = Some(model.trim().to_string());
-        }
-        if let Some(key) = set_deepseek_key {
-            cfg.deepseek_api_key = Some(key.trim().to_string());
-        }
-        if let Some(enabled) = enable_deepseek {
-            cfg.enable_deepseek = Some(enabled);
-        }
-        if let Some(key) = set_key {
-            cfg.gemini_api_key = Some(key.trim().to_string());
-        }
-        if let Some(model) = set_model {
-            cfg.gemini_model = Some(model.trim().to_string());
-        }
-        config::save_config(&cfg)?;
-        println!(
-            "\n  {} Saved configuration to ~/.config/dubstrip/config.toml\n",
-            "✔".green().bold()
-        );
+    if !has_updates {
+        print_config_status();
         return Ok(());
     }
-
-    println!("\n  {} DubStrip Configuration Status", "⚙️".cyan().bold());
-    println!("  {}", "─".repeat(50).dimmed());
-    println!("  {}", "PRIMARY PROVIDER: DeepSeek".bold().bright_blue());
-    println!(
-        "  • Status:         {}",
-        if config::is_deepseek_enabled() {
-            "Enabled".green()
-        } else {
-            "Disabled".yellow()
-        }
-    );
-    println!("  • DeepSeek URL:   {}", config::get_deepseek_url().cyan());
-    println!(
-        "  • DeepSeek Model: {}",
-        config::get_deepseek_model().cyan()
-    );
-    let ds_key = config::get_deepseek_key();
-    let masked_ds = if ds_key.len() > 6 {
-        format!("{}...{}", &ds_key[..3], &ds_key[ds_key.len() - 3..])
-    } else {
-        "******".to_string()
-    };
-    println!("  • DeepSeek Key:   {}", masked_ds.dimmed());
-
-    println!(
-        "\n  {}",
-        "SECONDARY FALLBACK: Google Gemini".bold().bright_magenta()
-    );
-    let active_key = config::get_or_prompt_gemini_key(false);
-    if let Some(key) = active_key {
-        let masked = if key.len() > 8 {
-            format!("{}...{}", &key[..4], &key[key.len() - 4..])
-        } else {
-            "****".to_string()
-        };
-        println!("  • Gemini API Key: {}", masked.green());
-    } else {
-        println!(
-            "  • Gemini API Key: {}",
-            "Not set (optional secondary fallback)".dimmed()
-        );
+    let mut cfg = config::load_config();
+    if let Some(url) = set_deepseek_url {
+        cfg.deepseek_url = Some(url.trim().to_string());
     }
-    let model = config::get_gemini_model();
-    println!("  • Gemini Model:   {}", model.cyan());
-    println!();
+    if let Some(model) = set_deepseek_model {
+        cfg.deepseek_model = Some(model.trim().to_string());
+    }
+    if let Some(key) = set_deepseek_key {
+        cfg.deepseek_api_key = Some(key.trim().to_string());
+    }
+    if let Some(enabled) = enable_deepseek {
+        cfg.enable_deepseek = Some(enabled);
+    }
+    if let Some(key) = set_key {
+        cfg.gemini_api_key = Some(key.trim().to_string());
+    }
+    if let Some(model) = set_model {
+        cfg.gemini_model = Some(model.trim().to_string());
+    }
+    config::save_config(&cfg)?;
+    println!(
+        "\n  {} Saved configuration to ~/.config/dubstrip/config.toml\n",
+        "✔".green().bold()
+    );
     Ok(())
 }
 
@@ -245,6 +244,71 @@ fn handle_inspect(path: &Path) -> Result<()> {
     let decisions = decide::evaluate_audio_streams(&media, &origin);
 
     ui::render_inspection_table(&media, &origin, &decisions);
+    Ok(())
+}
+
+fn report_no_strip(
+    path: &Path,
+    origin: &ai::FilmOrigin,
+    decisions: &[ui::TrackDecision],
+    size_bytes: u64,
+    quiet: bool,
+) {
+    let filename = path
+        .file_name()
+        .map_or_else(|| "File".to_string(), |s| s.to_string_lossy().into_owned());
+    let origin_desc = format!(
+        "{} [{}% confident] (via {})",
+        origin.native_lang_name, origin.confidence, origin.source
+    );
+    if !origin.is_confident() {
+        println!(
+            "\n  {} {} preserved with all audio tracks (origin confidence {}% < 80% — kept Multi).\n",
+            "✔".green().bold(),
+            filename.cyan(),
+            origin.confidence
+        );
+        notify::notify_preserved_multi(&origin.title, &origin_desc, decisions, size_bytes, quiet);
+    } else {
+        println!(
+            "\n  {} {} is already clean (only native {} audio present).\n",
+            "✔".green().bold(),
+            filename.cyan(),
+            origin.native_lang_name.bold()
+        );
+    }
+}
+
+fn execute_remux_and_notify(
+    path: &Path,
+    origin: &ai::FilmOrigin,
+    decisions: &[ui::TrackDecision],
+    size_bytes: u64,
+    strip_count: usize,
+    auto: bool,
+    quiet: bool,
+) -> Result<()> {
+    let keep_indices = ui::prompt_confirmation(decisions, auto)?;
+    println!("  {} Remuxing losslessly (stream-copy)...", "▶".cyan());
+    let saved = remux::remux_lossless(path, &keep_indices)?;
+    println!(
+        "  {} Successfully stripped {} dubs! Reclaimed: {}\n",
+        "✔".green().bold(),
+        strip_count.to_string().cyan().bold(),
+        remux::format_bytes(saved).green().bold()
+    );
+    let origin_desc = format!(
+        "{} [{}% confident] (via {})",
+        origin.native_lang_name, origin.confidence, origin.source
+    );
+    notify::notify_strip(
+        &origin.title,
+        &origin_desc,
+        decisions,
+        size_bytes,
+        saved,
+        quiet,
+    );
     Ok(())
 }
 
@@ -264,7 +328,6 @@ fn handle_strip(
         );
         return Ok(());
     }
-
     let media = probe::probe_file(path)?;
     let stream_langs: Vec<String> = media
         .audio_streams
@@ -278,79 +341,29 @@ fn handle_strip(
         origin
     };
     let decisions = decide::evaluate_audio_streams(&media, &origin);
-
     ui::render_inspection_table(&media, &origin, &decisions);
-
     let strip_count = decisions
         .iter()
         .filter(|d| d.action == ui::Action::Strip)
         .count();
-
     if strip_count == 0 {
-        let filename = path
-            .file_name()
-            .map_or_else(|| "File".to_string(), |s| s.to_string_lossy().into_owned());
-        let origin_desc = format!(
-            "{} [{}% confident] (via {})",
-            origin.native_lang_name, origin.confidence, origin.source
-        );
-        if !origin.is_confident() {
-            println!(
-                "\n  {} {} preserved with all audio tracks (origin confidence {}% < 80% — kept Multi).\n",
-                "✔".green().bold(),
-                filename.cyan(),
-                origin.confidence
-            );
-            notify::notify_preserved_multi(
-                &origin.title,
-                &origin_desc,
-                &decisions,
-                media.size_bytes,
-                quiet,
-            );
-        } else {
-            println!(
-                "\n  {} {} is already clean (only native {} audio present).\n",
-                "✔".green().bold(),
-                filename.cyan(),
-                origin.native_lang_name.bold()
-            );
-        }
+        report_no_strip(path, &origin, &decisions, media.size_bytes, quiet);
         return Ok(());
     }
-
     if dry_run {
         println!(
-            "\n  {} [Dry-run] Would strip {} audio tracks losslessly.",
-            "🔍".cyan(),
+            "\n  [Dry-run] Would strip {} audio tracks losslessly.",
             strip_count.to_string().bold()
         );
         return Ok(());
     }
-
-    let keep_indices = ui::prompt_confirmation(&decisions, auto)?;
-    println!("  {} Remuxing losslessly (stream-copy)...", "▶".cyan());
-
-    let saved = remux::remux_lossless(path, &keep_indices)?;
-    println!(
-        "  {} Successfully stripped {} dubs! Reclaimed: {}\n",
-        "✔".green().bold(),
-        strip_count.to_string().cyan().bold(),
-        remux::format_bytes(saved).green().bold()
-    );
-
-    let origin_desc = format!(
-        "{} [{}% confident] (via {})",
-        origin.native_lang_name, origin.confidence, origin.source
-    );
-    notify::notify_strip(
-        &origin.title,
-        &origin_desc,
+    execute_remux_and_notify(
+        path,
+        &origin,
         &decisions,
         media.size_bytes,
-        saved,
+        strip_count,
+        auto,
         quiet,
-    );
-
-    Ok(())
+    )
 }

@@ -1,199 +1,178 @@
 # CODEBASE.md: dubstrip Semantic Digest
 
-> **Notice**: This file is an AI-optimized semantic index. Do not write narrative prose. Keep token density high.
+> **Notice**: AI-optimized semantic index. Do not write narrative prose. Keep token density high.
 
 ## 1. System Topology & Data Flow
 ```text
-CLI (src/main.rs)
-  ├──> Probe (src/probe.rs) ──> ffprobe/mkvmerge JSON inspect
-  ├──> AI Origin Dispatcher (src/ai.rs)
-  │      ├──> Wikidata P364 / Wikipedia API (src/ai/wikipedia.rs)
-  │      ├──> OMDb API (src/ai/omdb.rs)
-  │      └──> Gemini Flash REST (src/gemini.rs)
-  ├──> Decision Engine (src/decide.rs) ──> Confidence safety gate (>=80%)
-  ├──> Safety Verification (src/safety.rs) ──> Incomplete ext checks & settling
-  ├──> Remux Engine (src/remux.rs) ──> mkvmerge zero-loss remux
-  └──> Notification Engine (src/notify.rs) ──> ryoiki notify Telegram alert
+Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 ```
 
 ## 2. Global Constraints & Architecture Patterns
-- **Primary Language & Edition**: Rust 2021 edition
-- **Architectural Paradigm**: Modular CLI with domain-isolated AI resolution, decision engine, and remux runner
-- **Hard Constraints**: <400 lines/file (300 soft), <60 lines/fn (40 soft), zero production unwrap(), 0 warnings
-- **Target Distribution**: Linux x86_64 standalone binary via GitHub Releases
+- **Primary Language**: Rust 2021 edition
+- **Architectural Paradigm**: Role-based (domain/, infra/, api/cli/, tui/)
+- **Hard Constraints**: <400 lines/file, <60 lines/fn, zero production unwrap(), 0 warnings.
+- **Target Distribution**: Linux x86_64 standalone binary
 
 ## 3. Module & Interface Skeleton
 
-### `src/main.rs` (Role: cli, Lines: 240)
-- **Responsibility**: Clap CLI definition, subcommand dispatching, and exit handling.
-- **Imports**: `clap`, `colored`, `crate::ai`, `crate::config`, `crate::decide`, `crate::notify`, `crate::probe`, `crate::remux`, `crate::safety`, `crate::sweep`, `crate::ui`
+### `src/ai/omdb.rs` (Role: general, Lines: 88)
+- **Responsibility**: Core general logic in src/ai/omdb.rs
+- **Imports**: use super :: { normalize_lang_code , FilmOrigin } , use std :: fs , use std :: path :: PathBuf 
+- **Public Functions & Signatures**:
+  ```rust
+  fn search_local_jellyfin_cache (title : & str , year : Option < u32 > , stream_langs : & [String] ,) -> Option < FilmOrigin >
+  ```
+
+### `src/ai/wikipedia.rs` (Role: general, Lines: 141)
+- **Responsibility**: Core general logic in src/ai/wikipedia.rs
+- **Imports**: use super :: { normalize_lang_code , FilmOrigin } , use std :: time :: Duration 
+- **Public Functions & Signatures**:
+  ```rust
+  fn query_wikipedia_film_origin (title : & str , year : Option < u32 > , stream_langs : & [String] ,) -> Option < FilmOrigin >
+  ```
+
+### `src/ai.rs` (Role: general, Lines: 260)
+- **Responsibility**: Core general logic in src/ai.rs
+- **Imports**: use anyhow :: Result , use regex :: Regex , use std :: path :: Path 
 - **Types & Enums**:
   ```rust
-  pub struct Cli { pub command: Commands, pub dry_run: bool, pub verbose: bool }
-  pub enum Commands { Probe { path: PathBuf }, Inspect { path: PathBuf }, Strip { path: PathBuf, force: bool }, Sweep { dir: PathBuf, recursive: bool }, Config { key: Option<String>, value: Option<String> } }
+  pub struct FilmOrigin
   ```
 - **Public Functions & Signatures**:
   ```rust
-  fn main() -> anyhow::Result<()>
+  fn is_confident (& self) -> bool
+  fn force_japanese (origin : FilmOrigin , streams : & [String]) -> FilmOrigin
+  fn normalize_lang_code (code : & str) -> & 'static str
+  fn resolve_film_origin (path : & Path , stream_langs : & [String] , interactive : bool ,) -> Result < FilmOrigin >
+  fn parse_title_and_year (path : & Path) -> (String , Option < u32 >)
   ```
-- **Consumers**: Process entrypoint
-- **Side Effects / I/O**: stdout/stderr, invokes child commands
 
-### `src/ai.rs` (Role: domain, Lines: 207)
-- **Responsibility**: High-level film origin determination, tracker sanitization regex, language normalization.
-- **Imports**: `crate::ai::omdb`, `crate::ai::wikipedia`, `crate::gemini`, `regex::Regex`
+### `src/config.rs` (Role: general, Lines: 288)
+- **Responsibility**: Core general logic in src/config.rs
+- **Imports**: use anyhow :: { Context , Result } , use colored :: Colorize , use serde :: { Deserialize , Serialize } , use std :: fs , use std :: io :: { self , BufRead , IsTerminal , Write } , use std :: path :: { Path , PathBuf } 
 - **Types & Enums**:
   ```rust
-  pub struct FilmOrigin { pub language_code: String, pub language_name: String, pub confidence: u8, pub source: String }
-  impl FilmOrigin { pub fn is_confident(&self) -> bool }
+  pub struct DubstripConfig
   ```
 - **Public Functions & Signatures**:
   ```rust
-  pub fn parse_title_and_year(path: &Path) -> (String, Option<u32>)
-  pub fn determine_film_origin(title: &str, year: Option<u32>, raw_filename: &str, streams: &[String], api_key: Option<&str>) -> anyhow::Result<FilmOrigin>
-  pub fn normalize_lang_code(code: &str) -> String
+  fn config_path () -> Result < PathBuf >
+  fn load_config () -> DubstripConfig
+  fn save_config (config : & DubstripConfig) -> Result < () >
+  fn is_deepseek_enabled () -> bool
+  fn get_deepseek_url () -> String
+  fn get_deepseek_model () -> String
+  fn get_deepseek_key () -> String
+  fn get_gemini_model () -> String
+  fn get_or_prompt_gemini_key (interactive : bool) -> Option < String >
   ```
-- **Consumers**: `src/main.rs`, `src/sweep.rs`
-- **Side Effects / I/O**: Dispatches network requests to Wikipedia, OMDb, and Gemini
 
-### `src/ai/wikipedia.rs` (Role: infra, Lines: 150)
-- **Responsibility**: Dynamic film origin resolution via Wikidata property P364 and Wikipedia REST summary extract fallback.
-- **Imports**: `reqwest::blocking::Client`, `serde_json::Value`
+### `src/decide.rs` (Role: general, Lines: 172)
+- **Responsibility**: Core general logic in src/decide.rs
+- **Imports**: use crate :: ai :: { normalize_lang_code , FilmOrigin } , use crate :: probe :: MediaInfo , use crate :: ui :: { Action , TrackDecision } 
 - **Public Functions & Signatures**:
   ```rust
-  pub fn query_wikipedia_film_origin(title: &str, year: Option<u32>, streams: &[String]) -> anyhow::Result<FilmOrigin>
+  fn evaluate_audio_streams (media : & MediaInfo , origin : & FilmOrigin) -> Vec < TrackDecision >
   ```
-- **Consumers**: `src/ai.rs`
-- **Side Effects / I/O**: HTTP requests to `en.wikipedia.org` and `www.wikidata.org`
 
-### `src/ai/omdb.rs` (Role: infra, Lines: 93)
-- **Responsibility**: Film origin lookup via OMDb API fallback.
-- **Imports**: `reqwest::blocking::Client`, `serde_json::Value`
+### `src/gemini.rs` (Role: general, Lines: 246)
+- **Responsibility**: Core general logic in src/gemini.rs
+- **Imports**: use crate :: ai :: { normalize_lang_code , FilmOrigin } , use anyhow :: Result , use reqwest :: blocking :: Client , use serde_json :: json , use std :: thread , use std :: time :: Duration 
 - **Public Functions & Signatures**:
   ```rust
-  pub fn query_omdb_film_origin(title: &str, year: Option<u32>, streams: &[String], api_key: &str) -> anyhow::Result<FilmOrigin>
+  fn query_ai_film_origin (title : & str , year : Option < u32 > , streams : & [String] , raw_filename : & str , gemini_api_key : Option < & str > ,) -> Result < FilmOrigin >
+  fn query_deepseek_film_origin (title : & str , year : Option < u32 > , streams : & [String] , raw_filename : & str ,) -> Result < FilmOrigin >
+  fn query_gemini_film_origin (title : & str , year : Option < u32 > , streams : & [String] , raw_filename : & str , api_key : & str ,) -> Result < FilmOrigin >
   ```
-- **Consumers**: `src/ai.rs`
-- **Side Effects / I/O**: HTTP requests to `www.omdbapi.com`
 
-### `src/gemini.rs` (Role: infra, Lines: 149)
-- **Responsibility**: Film origin inference via Gemini REST API with tracker sanitization and piracy anti-bias rules.
-- **Imports**: `reqwest::blocking::Client`, `serde_json::Value`, `regex::Regex`
-- **Public Functions & Signatures**:
-  ```rust
-  pub fn query_gemini_film_origin(title: &str, year: Option<u32>, streams: &[String], raw_filename: &str, api_key: &str) -> anyhow::Result<FilmOrigin>
-  ```
-- **Consumers**: `src/ai.rs`
-- **Side Effects / I/O**: HTTP requests to `generativelanguage.googleapis.com`
+### `src/main.rs` (Role: general, Lines: 369)
+- **Responsibility**: Core general logic in src/main.rs
+- **Imports**: use anyhow :: Result , use clap :: { Parser , Subcommand } , use colored :: Colorize , use std :: path :: { Path , PathBuf } 
 
-### `src/decide.rs` (Role: domain, Lines: 181)
-- **Responsibility**: Stream retention decision engine; gates stripping on `>= 80%` origin confidence.
-- **Imports**: `crate::ai::FilmOrigin`, `crate::probe::MediaProbe`
+### `src/notify.rs` (Role: general, Lines: 151)
+- **Responsibility**: Core general logic in src/notify.rs
+- **Imports**: use crate :: remux :: format_bytes , use crate :: ui :: { Action , TrackDecision } , use anyhow :: Result , use std :: path :: { Path , PathBuf } , use std :: process :: Command 
 - **Types & Enums**:
   ```rust
-  pub struct StripDecision { pub target_audio_tracks: Vec<AudioTrackDecision>, pub can_strip: bool, pub space_reclaim_estimate: u64 }
-  pub struct AudioTrackDecision { pub id: u32, pub language: String, pub title: Option<String>, pub channels: u32, pub action: Action, pub reason: String }
-  pub enum Action { Keep, Strip }
+  pub struct AudioStripNotification
   ```
 - **Public Functions & Signatures**:
   ```rust
-  pub fn make_strip_decision(probe: &MediaProbe, origin: &FilmOrigin) -> StripDecision
+  fn format_track_summaries (decisions : & [TrackDecision]) -> (String , String)
+  fn notify_strip (title : & str , origin_desc : & str , decisions : & [TrackDecision] , orig_size : u64 , saved : u64 , quiet : bool ,)
+  fn notify_preserved_multi (title : & str , origin_desc : & str , decisions : & [TrackDecision] , file_size : u64 , quiet : bool ,)
+  fn notify_batch_summary (files : usize , tracks : usize , reclaimed : u64 , quiet : bool)
+  fn send_strip_notification (notif : & AudioStripNotification) -> Result < () >
   ```
-- **Consumers**: `src/main.rs`, `src/sweep.rs`
 
-### `src/probe.rs` (Role: infra, Lines: 160)
-- **Responsibility**: Video container inspection using `ffprobe` / `mkvmerge` JSON outputs.
-- **Imports**: `serde::Deserialize`, `std::process::Command`
+### `src/probe.rs` (Role: general, Lines: 151)
+- **Responsibility**: Core general logic in src/probe.rs
+- **Imports**: use anyhow :: { bail , Context , Result } , use serde :: Deserialize , use std :: fs , use std :: path :: { Path , PathBuf } , use std :: process :: Command 
 - **Types & Enums**:
   ```rust
-  pub struct MediaProbe { pub file_path: PathBuf, pub file_size_bytes: u64, pub audio_tracks: Vec<AudioTrackInfo>, pub subtitle_tracks: Vec<SubtitleTrackInfo> }
-  pub struct AudioTrackInfo { pub id: u32, pub language: String, pub title: Option<String>, pub codec: String, pub channels: u32, pub bitrate: Option<u64> }
+  pub struct MediaInfo
+  pub struct AudioStream
   ```
 - **Public Functions & Signatures**:
   ```rust
-  pub fn probe_file(path: &Path) -> anyhow::Result<MediaProbe>
+  fn is_und (& self) -> bool
+  fn channel_layout_label (& self) -> & 'static str
+  fn probe_file (path : & Path) -> Result < MediaInfo >
   ```
-- **Consumers**: `src/main.rs`, `src/sweep.rs`
-- **Side Effects / I/O**: Executes `ffprobe` and `mkvmerge -J`
 
-### `src/remux.rs` (Role: infra, Lines: 98)
-- **Responsibility**: Executes lossless `mkvmerge` track extraction and atomic file replacement.
-- **Imports**: `crate::decide::StripDecision`, `std::process::Command`
+### `src/remux.rs` (Role: general, Lines: 87)
+- **Responsibility**: Core general logic in src/remux.rs
+- **Imports**: use anyhow :: { bail , Context , Result } , use std :: fs , use std :: path :: Path , use std :: process :: Command 
 - **Public Functions & Signatures**:
   ```rust
-  pub fn execute_remux(input: &Path, output: &Path, decision: &StripDecision) -> anyhow::Result<()>
+  fn remux_lossless (path : & Path , keep_audio_indices : & [u32]) -> Result < u64 >
+  fn format_bytes (bytes : u64) -> String
   ```
-- **Consumers**: `src/main.rs`, `src/sweep.rs`
-- **Side Effects / I/O**: Invokes `mkvmerge`, writes new MKV, atomically renames file
 
-### `src/safety.rs` (Role: domain, Lines: 130)
-- **Responsibility**: Pre-flight safety: rejects incomplete torrent extensions, verifies file settling, checks disk headroom.
-- **Imports**: `std::fs`, `std::path::Path`
+### `src/safety.rs` (Role: general, Lines: 127)
+- **Responsibility**: Core general logic in src/safety.rs
+- **Imports**: use anyhow :: { Context , Result } , use std :: fs , use std :: path :: Path , use std :: process :: Command , use std :: time :: { Duration , SystemTime } 
 - **Public Functions & Signatures**:
   ```rust
-  pub fn verify_file_safety(path: &Path) -> anyhow::Result<()>
-  pub fn check_free_space(path: &Path, required_bytes: u64) -> anyhow::Result<()>
+  fn is_file_safe_and_complete (path : & Path , bypass_quiescence : bool) -> Result < bool >
+  fn passes_name_and_path_check (path : & Path) -> bool
+  fn is_file_actively_locked (path : & Path) -> Result < bool >
+  fn passes_quiescence_window (path : & Path) -> Result < bool >
+  fn passes_container_index_probe (path : & Path) -> bool
   ```
-- **Consumers**: `src/main.rs`, `src/sweep.rs`
 
-### `src/notify.rs` (Role: infra, Lines: 121)
-- **Responsibility**: Sends rich Telegram alert cards for stripped dubs or preserved multi files via `ryoiki notify`.
-- **Imports**: `std::process::Command`
+### `src/sweep.rs` (Role: general, Lines: 183)
+- **Responsibility**: Core general logic in src/sweep.rs
+- **Imports**: use anyhow :: Result , use colored :: Colorize , use std :: path :: { Path , PathBuf } , use crate :: ai , use crate :: decide , use crate :: notify , use crate :: probe , use crate :: remux , use crate :: ui 
 - **Public Functions & Signatures**:
   ```rust
-  pub fn notify_dub_stripped(path: &Path, origin: &FilmOrigin, kept_tracks: &[String], stripped_tracks: &[String], bytes_saved: u64) -> anyhow::Result<()>
-  pub fn notify_preserved_multi(path: &Path, origin: &FilmOrigin, reason: &str) -> anyhow::Result<()>
+  fn handle_sweep (dir : & Path , auto : bool , dry_run : bool , quiet : bool , anime : bool) -> Result < () >
   ```
-- **Consumers**: `src/main.rs`, `src/sweep.rs`
-- **Side Effects / I/O**: Invokes `ryoiki notify` CLI
 
-### `src/sweep.rs` (Role: api, Lines: 189)
-- **Responsibility**: Batch directory traversal and automated stripping across movie folders.
-- **Imports**: `crate::ai`, `crate::decide`, `crate::probe`, `crate::remux`, `crate::safety`
+### `src/ui.rs` (Role: tui, Lines: 190)
+- **Responsibility**: Core tui logic in src/ui.rs
+- **Imports**: use anyhow :: { bail , Result } , use colored :: Colorize , use std :: io :: { self , BufRead , Write } , use crate :: ai :: FilmOrigin , use crate :: probe :: MediaInfo , use crate :: remux :: format_bytes 
+- **Types & Enums**:
+  ```rust
+  pub enum Action
+  pub struct TrackDecision
+  ```
 - **Public Functions & Signatures**:
   ```rust
-  pub fn run_sweep(dir: &Path, recursive: bool, dry_run: bool) -> anyhow::Result<()>
+  fn render_inspection_table (media : & MediaInfo , origin : & FilmOrigin , decisions : & [TrackDecision] ,)
+  fn prompt_confirmation (decisions : & [TrackDecision] , auto_yes : bool) -> Result < Vec < u32 > >
   ```
-- **Consumers**: `src/main.rs`
-
-### `src/config.rs` (Role: infra, Lines: 169)
-- **Responsibility**: Manages JSON configuration file at `~/.config/dubstrip/config.json`.
-- **Imports**: `serde::{Deserialize, Serialize}`
-- **Public Functions & Signatures**:
-  ```rust
-  pub fn load_config() -> anyhow::Result<DubstripConfig>
-  pub fn save_config(config: &DubstripConfig) -> anyhow::Result<()>
-  ```
-
-### `src/ui.rs` (Role: cli, Lines: 186)
-- **Responsibility**: Terminal presentation, tables, and Indicatif progress bars.
 
 ## 4. Execution Lifecycle Trace
-1. **Startup**: `main.rs` parses arguments via `clap`.
-2. **Safety Check**: `safety.rs` validates file extension and stability.
-3. **Probe**: `probe.rs` runs `mkvmerge -J` to parse container track hierarchy.
-4. **AI Origin Resolution**:
-   - `ai/wikipedia.rs` queries Wikidata P364 / Wikipedia API.
-   - `gemini.rs` or `omdb.rs` act as fallbacks with anti-bias filtering.
-5. **Decision**: `decide.rs` evaluates confidence ($\ge 80\%$) and tags tracks as `Keep` or `Strip`.
-6. **Execution**: If confident and dub tracks present, `remux.rs` remuxes without quality loss. If unconfident, keeps Multi.
-7. **Notification**: `notify.rs` sends status card via `ryoiki notify`.
+1. **Startup**: Entrypoint parses CLI flags & dispatches command.
+2. **Execution**: Core domain logic processes inputs and evaluates rules.
+3. **Persistence / I/O**: Domain logic calls infra for disk/terminal I/O.
+4. **Exit**: Graceful termination with standard exit codes.
 
-## 5. Verification Commands
+## 5. Build, Test & Lint Gates (Not Runtime Verification)
 ```bash
-# Build
 cargo build --release --target x86_64-unknown-linux-gnu
-
-# Test
 cargo test --all-targets
-
-# Lint & Format
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
+cargo clippy --all-targets -- -D warnings && cargo fmt --check
+# Gates only; verify changed behavior by running the app/binary/UI.
 ```
-
-## 6. Recent Iteration Changes
-- **2026-09-23**:
-  - `src/ai.rs`: Added tracker domain regex `re_tracker` to strip dynamic tracker prefixes (`www.1TamilMV.haus`, `[1TamilMV.lat]`).
-  - `src/gemini.rs`: Added prompt sanitization to strip audio language tag brackets and added explicit anti-bias rules against torrent track ordering.
-  - Bumped version to `v0.2.2`.
