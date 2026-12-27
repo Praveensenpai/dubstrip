@@ -9,6 +9,8 @@ mod safety;
 mod sweep;
 mod ui;
 
+mod self_update;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use colored::Colorize;
@@ -103,12 +105,24 @@ enum Commands {
         #[arg(long)]
         set_model: Option<String>,
     },
+    /// Check GitHub Releases and update dubstrip to the latest version
+    Update {
+        /// Skip confirmation prompt and install immediately
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if matches!(cli.command, Commands::Update { .. }) {
+        if let Commands::Update { yes } = cli.command {
+            return self_update::run_update_cli(yes).map_err(|e| anyhow::anyhow!(e));
+        }
+    }
+    let update_rx = self_update::spawn_background_check();
 
-    match cli.command {
+    let res = match cli.command {
         Commands::Inspect { path } => handle_inspect(&path),
         Commands::Strip {
             path,
@@ -140,7 +154,10 @@ fn main() -> Result<()> {
             set_key,
             set_model,
         ),
-    }
+        Commands::Update { .. } => Ok(()),
+    };
+    self_update::report_if_ready(update_rx);
+    res
 }
 
 fn print_config_status() {
