@@ -8,6 +8,7 @@ use std::process::Command;
 pub struct MediaInfo {
     pub path: PathBuf,
     pub size_bytes: u64,
+    pub duration_secs: Option<f64>,
     pub video_count: usize,
     pub audio_streams: Vec<AudioStream>,
     pub subtitle_count: usize,
@@ -49,6 +50,12 @@ impl AudioStream {
 #[derive(Deserialize)]
 struct FfprobeOutput {
     streams: Vec<FfprobeStream>,
+    format: Option<FfprobeFormat>,
+}
+
+#[derive(Deserialize)]
+struct FfprobeFormat {
+    duration: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -117,7 +124,7 @@ pub fn probe_file(path: &Path) -> Result<MediaInfo> {
             "-v",
             "error",
             "-show_entries",
-            "stream=index,codec_name,codec_type,channels:stream_tags=language,title:stream_disposition=default,original",
+            "stream=index,codec_name,codec_type,channels:stream_tags=language,title:stream_disposition=default,original:format=duration",
             "-of",
             "json",
             &path.display().to_string(),
@@ -132,6 +139,11 @@ pub fn probe_file(path: &Path) -> Result<MediaInfo> {
     }
     let parsed: FfprobeOutput =
         serde_json::from_slice(&output.stdout).context("Failed to parse ffprobe JSON output")?;
+    let duration_secs = parsed
+        .format
+        .and_then(|f| f.duration)
+        .and_then(|d| d.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0);
     let (mut video_count, mut subtitle_count, mut audio_streams) = (0, 0, Vec::new());
     for s in parsed.streams {
         match s.codec_type.as_str() {
@@ -144,6 +156,7 @@ pub fn probe_file(path: &Path) -> Result<MediaInfo> {
     Ok(MediaInfo {
         path: path.to_path_buf(),
         size_bytes: metadata.len(),
+        duration_secs,
         video_count,
         audio_streams,
         subtitle_count,

@@ -102,6 +102,7 @@ mod tests {
         let media = MediaInfo {
             path: PathBuf::from("/test.mkv"),
             size_bytes: 1000,
+            duration_secs: None,
             video_count: 1,
             subtitle_count: 1,
             audio_streams: vec![AudioStream {
@@ -133,6 +134,7 @@ mod tests {
         let media = MediaInfo {
             path: PathBuf::from("/test.mkv"),
             size_bytes: 1000,
+            duration_secs: None,
             video_count: 1,
             subtitle_count: 1,
             audio_streams: vec![

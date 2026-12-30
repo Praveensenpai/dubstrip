@@ -67,7 +67,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn get_or_prompt_gemini_key (interactive : bool) -> Option < String >
   ```
 
-### `src/decide.rs` (Role: general, Lines: 172)
+### `src/decide.rs` (Role: general, Lines: 174)
 - **Responsibility**: Core general logic in src/decide.rs
 - **Imports**: use crate :: ai :: { normalize_lang_code , FilmOrigin } , use crate :: probe :: MediaInfo , use crate :: ui :: { Action , TrackDecision } 
 - **Public Functions & Signatures**:
@@ -105,7 +105,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn send_strip_notification (notif : & AudioStripNotification) -> Result < () >
   ```
 
-### `src/probe.rs` (Role: general, Lines: 151)
+### `src/probe.rs` (Role: general, Lines: 164)
 - **Responsibility**: Core general logic in src/probe.rs
 - **Imports**: use anyhow :: { bail , Context , Result } , use serde :: Deserialize , use std :: fs , use std :: path :: { Path , PathBuf } , use std :: process :: Command 
 - **Types & Enums**:
@@ -120,9 +120,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn probe_file (path : & Path) -> Result < MediaInfo >
   ```
 
-### `src/remux.rs` (Role: general, Lines: 86)
+### `src/remux.rs` (Role: general, Lines: 312)
 - **Responsibility**: Core general logic in src/remux.rs
-- **Imports**: use anyhow :: { bail , Context , Result } , use std :: fs , use std :: path :: Path , use std :: process :: Command 
+- **Imports**: use crate :: probe :: { probe_file , MediaInfo } , use anyhow :: { bail , Context , Result } , use std :: fs :: { self , File , OpenOptions } , use std :: io :: ErrorKind , use std :: path :: { Path , PathBuf } , use std :: process :: Command , use std :: sync :: atomic :: { AtomicU64 , Ordering } , use std :: time :: { SystemTime , UNIX_EPOCH } 
 - **Public Functions & Signatures**:
   ```rust
   fn remux_lossless (path : & Path , keep_audio_indices : & [u32]) -> Result < u64 >

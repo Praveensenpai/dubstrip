@@ -196,7 +196,7 @@ dubstrip sweep --auto ~/jellyfin/media/movies/
 ## Key Highlights
 
 - **100% Lossless Remuxing**: Zero re-encoding. Audio and video streams are copied losslessly (`-c copy`) in seconds.
-- **Atomic Swap Guarantee**: Outputs to a temporary sibling file (`.tmp.mkv`), validates container size and index integrity, and performs an atomic rename.
+- **Verified Atomic Swap**: Outputs to an isolated sibling temporary file, verifies video/audio/subtitle stream counts and duration before swapping, and preserves the original file on any failure.
 - **Fail-Safe Unknown Track Handling**: Any audio track lacking standard ISO language tags (`und`) is preserved by default to prevent accidental data loss.
 - **Zero Junk Preservation**: Secondary dubbed audio tracks (including unwanted English dubs on non-English films) are pruned cleanly.
 
