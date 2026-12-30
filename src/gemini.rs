@@ -151,14 +151,16 @@ pub fn query_gemini_film_origin(
 }
 
 fn sanitize_filename_for_prompt(raw: &str) -> String {
-    let re_domains = regex::Regex::new(
+    let s = match regex::Regex::new(
         r"(?i)www\.[a-z0-9\.\-]+\s*-\s*|\[[a-z0-9\.\-]+\]\s*|\d*tamilmv[\.\w\-]*|tamilblasters[\.\w\-]*|tamilrockers[\.\w\-]*",
-    )
-    .unwrap_or_else(|_| regex::Regex::new("$^").expect("fallback"));
-    let re_lang_tags = regex::Regex::new(r"(?i)\[(?:Tam|Tel|Hin|Mal|Kan|Eng|Audio|\+|,|\s|-)+\]")
-        .unwrap_or_else(|_| regex::Regex::new("$^").expect("fallback"));
-    let s = re_domains.replace_all(raw, "");
-    let s = re_lang_tags.replace_all(&s, "");
+    ) {
+        Ok(re) => re.replace_all(raw, "").into_owned(),
+        Err(_) => raw.to_string(),
+    };
+    let s = match regex::Regex::new(r"(?i)\[(?:Tam|Tel|Hin|Mal|Kan|Eng|Audio|\+|,|\s|-)+\]") {
+        Ok(re) => re.replace_all(&s, "").into_owned(),
+        Err(_) => s,
+    };
     s.trim().to_string()
 }
 

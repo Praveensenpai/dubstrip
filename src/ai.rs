@@ -139,18 +139,18 @@ pub fn parse_title_and_year(path: &Path) -> (String, Option<u32>) {
         |s| s.to_string_lossy().into_owned(),
     );
 
-    let re_tracker = Regex::new(
+    let cleaned = match Regex::new(
         r"(?i)^(www\.[a-z0-9\.\-]+\s*-\s*|\[[a-z0-9\.\-]+\]\s*|\d*tamilmv[\.\w\-]*\s*-\s*|tamilblasters[\.\w\-]*\s*-\s*)",
-    )
-    .unwrap_or_else(|_| Regex::new("$^").expect("fallback"));
-    let cleaned = re_tracker.replace(&filename, "");
+    ) {
+        Ok(re) => re.replace(&filename, "").into_owned(),
+        Err(_) => filename.clone(),
+    };
 
-    let re_year =
-        Regex::new(r"\((\d{4})\)").unwrap_or_else(|_| Regex::new("$^").expect("fallback"));
-    let year = re_year
-        .captures(&cleaned)
-        .and_then(|c| c.get(1))
-        .and_then(|m| m.as_str().parse::<u32>().ok());
+    let year = Regex::new(r"\((\d{4})\)").ok().and_then(|re| {
+        re.captures(&cleaned)
+            .and_then(|c| c.get(1))
+            .and_then(|m| m.as_str().parse::<u32>().ok())
+    });
 
     let title_part = if let Some(idx) = cleaned.find('(') {
         cleaned[..idx].trim().to_string()

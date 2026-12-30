@@ -75,7 +75,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn evaluate_audio_streams (media : & MediaInfo , origin : & FilmOrigin) -> Vec < TrackDecision >
   ```
 
-### `src/gemini.rs` (Role: general, Lines: 246)
+### `src/gemini.rs` (Role: general, Lines: 248)
 - **Responsibility**: Core general logic in src/gemini.rs
 - **Imports**: use crate :: ai :: { normalize_lang_code , FilmOrigin } , use anyhow :: Result , use reqwest :: blocking :: Client , use serde_json :: json , use std :: thread , use std :: time :: Duration 
 - **Public Functions & Signatures**:
@@ -120,7 +120,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn probe_file (path : & Path) -> Result < MediaInfo >
   ```
 
-### `src/remux.rs` (Role: general, Lines: 87)
+### `src/remux.rs` (Role: general, Lines: 86)
 - **Responsibility**: Core general logic in src/remux.rs
 - **Imports**: use anyhow :: { bail , Context , Result } , use std :: fs , use std :: path :: Path , use std :: process :: Command 
 - **Public Functions & Signatures**:
