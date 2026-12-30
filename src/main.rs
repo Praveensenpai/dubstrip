@@ -9,7 +9,15 @@ mod safety;
 mod sweep;
 mod ui;
 
-mod self_update;
+const UPDATE: koushin::UpdateConfig = koushin::UpdateConfig::new(
+    "Praveensenpai/dubstrip",
+    "dubstrip",
+    env!("CARGO_PKG_VERSION"),
+    "DUBSTRIP_NO_UPDATE_CHECK",
+)
+.with_preferred_asset(koushin::PreferredAsset::linux_x86_64(
+    "dubstrip-x86_64-unknown-linux-gnu.tar.gz",
+));
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -117,10 +125,10 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     if matches!(cli.command, Commands::Update { .. }) {
         if let Commands::Update { yes } = cli.command {
-            return self_update::run_update_cli(yes).map_err(|e| anyhow::anyhow!(e));
+            return koushin::run_update_cli(&UPDATE, yes).map_err(|e| anyhow::anyhow!(e));
         }
     }
-    let update_rx = self_update::spawn_background_check();
+    let update_rx = koushin::spawn_background_check(&UPDATE);
 
     let res = match cli.command {
         Commands::Inspect { path } => handle_inspect(&path),
@@ -156,7 +164,7 @@ fn main() -> Result<()> {
         ),
         Commands::Update { .. } => Ok(()),
     };
-    self_update::report_if_ready(update_rx);
+    koushin::report_if_ready(&UPDATE, update_rx);
     res
 }
 
