@@ -58,13 +58,17 @@ jobs:
           cd staging
           tar -czf ../${{ matrix.archive_name }} dubstrip
           cd ..
+          sha256sum ${{ matrix.archive_name }} > ${{ matrix.archive_name }}.sha256
+          cd ..
 
       - name: Upload artifact
         if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
-          path: ${{ matrix.archive_name }}
+          path: |
+            ${{ matrix.archive_name }}
+            ${{ matrix.archive_name }}.sha256
 
   publish-release:
     name: Publish GitHub Release
@@ -82,7 +86,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: 🗡️ DubStrip ${{ github.ref_name }}
-          files: artifacts/*.tar.gz
+          files: |
+            artifacts/*.tar.gz
+            artifacts/*.sha256
           generate_release_notes: true
           append_body: true
           body: |
