@@ -1,4 +1,4 @@
-# 🗡️ 吹き替え除去 (DubStrip) — Smart Native Audio Preserver
+# 吹き替え除去 (DubStrip) — Smart Native Audio Preserver
 
 > **Lossless, origin-aware audio stream stripper that purges redundant dubs, strictly preserves the native theatrical master track, and enforces 4-gate download safety.**
 
@@ -12,17 +12,17 @@
 
 ---
 
-## 📦 System Prerequisites
+## System Prerequisites
 
 `dubstrip` relies on high-speed media inspection tools (`ffprobe`, `ffmpeg`), container utilities (`mkvmerge`), and Linux process lock checkers (`fuser`, `lsof`).
 
-### 🐧 Ubuntu / Debian
+### Ubuntu / Debian
 ```bash
 sudo apt update
 sudo apt install -y ffmpeg mkvtoolnix psmisc lsof
 ```
 
-### 🏹 Arch Linux
+### Arch Linux
 ```bash
 sudo pacman -S --needed ffmpeg mkvtoolnix-cli psmisc lsof
 ```
@@ -33,7 +33,7 @@ sudo pacman -S --needed ffmpeg mkvtoolnix-cli psmisc lsof
 
 ---
 
-## 🛡️ The 4-Gate Safety Architecture
+## The 4-Gate Safety Architecture
 
 To guarantee that active torrents or file transfers are never corrupted or remuxed prematurely:
 
@@ -64,9 +64,9 @@ To guarantee that active torrents or file transfers are never corrupted or remux
 
 ---
 
-## 🚀 Quick Installation
+## Quick Installation
 
-### 🪄 One-Liner Magic (Recommended)
+### One-Liner Magic (Recommended)
 
 Install `dubstrip` in seconds with automatic architecture detection (`x86_64` / `aarch64`):
 
@@ -76,7 +76,7 @@ curl -fsSL https://raw.githubusercontent.com/Praveensenpai/dubstrip/main/install
 
 <br>
 
-### 🛠️ Building From Source
+### Building From Source
 ```bash
 git clone https://github.com/Praveensenpai/dubstrip.git
 cd dubstrip
@@ -91,7 +91,7 @@ dubstrip --help
 
 ---
 
-## 🤖 AI Configuration (Google Gemini)
+## AI Configuration (Google Gemini)
 
 `dubstrip` uses an intelligent dual-tier AI pipeline for film origin disambiguation:
 1. **Primary Provider**: **DeepSeek** via OpenAI-compatible endpoints (`http://mochi:4000/v1/chat/completions` or custom proxy). Resolves complex Indian and international theatrical releases with strict anti-bias rules against torrent track reordering.
@@ -140,7 +140,7 @@ gemini_model = "gemini-3.1-flash-lite"
 
 ---
 
-## 💻 CLI Usage & Workflows
+## CLI Usage & Workflows
 
 ### 1. Non-Destructive Stream Inspection
 Inspect audio streams, codec info, bitrates, channels, and planned actions without touching the file:
@@ -193,16 +193,16 @@ dubstrip sweep --auto ~/jellyfin/media/movies/
 
 ---
 
-## ⚡ Key Highlights
+## Key Highlights
 
-- ⚡ **100% Lossless Remuxing**: Zero re-encoding. Audio and video streams are copied losslessly (`-c copy`) in seconds.
-- 🔒 **Atomic Swap Guarantee**: Outputs to a temporary sibling file (`.tmp.mkv`), validates container size and index integrity, and performs an atomic rename.
-- 🎯 **Fail-Safe Unknown Track Handling**: Any audio track lacking standard ISO language tags (`und`) is preserved by default to prevent accidental data loss.
-- 🧹 **Zero Junk Preservation**: Secondary dubbed audio tracks (including unwanted English dubs on non-English films) are pruned cleanly.
+- **100% Lossless Remuxing**: Zero re-encoding. Audio and video streams are copied losslessly (`-c copy`) in seconds.
+- **Atomic Swap Guarantee**: Outputs to a temporary sibling file (`.tmp.mkv`), validates container size and index integrity, and performs an atomic rename.
+- **Fail-Safe Unknown Track Handling**: Any audio track lacking standard ISO language tags (`und`) is preserved by default to prevent accidental data loss.
+- **Zero Junk Preservation**: Secondary dubbed audio tracks (including unwanted English dubs on non-English films) are pruned cleanly.
 
 ---
 
-## 📜 License
+## License
 
 Licensed under the [MIT License](LICENSE).  
-Crafted with 🦀 by Praveen Senpai ([@Praveensenpai](https://github.com/Praveensenpai)).
+Crafted with by Praveen Senpai ([@Praveensenpai](https://github.com/Praveensenpai)).
